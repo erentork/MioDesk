@@ -81,6 +81,35 @@ function readAttendance(ownerKey: string): AttendanceState {
   }
 }
 
+function readAllLocalAttendanceFallback(primaryOwnerKey: string): AttendanceState {
+  const primary = readAttendance(primaryOwnerKey);
+
+  try {
+    const merged: AttendanceState = { ...primary };
+
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith(`${STORAGE_PREFIX}:`)) continue;
+
+      const raw = window.localStorage.getItem(key);
+      if (!raw) continue;
+
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const [courseId, slots] of Object.entries(parsed ?? {})) {
+        const normalized = normalizeSlots(slots);
+        const existing = merged[courseId] ?? emptySlots();
+        if (existing.filter(Boolean).length === 0 && normalized.filter(Boolean).length > 0) {
+          merged[courseId] = normalized;
+        }
+      }
+    }
+
+    return merged;
+  } catch {
+    return primary;
+  }
+}
+
 function writeAttendance(ownerKey: string, state: AttendanceState) {
   window.localStorage.setItem(
     storageKey(ownerKey),
@@ -146,7 +175,51 @@ export function AttendancePage() {
 
   useEffect(() => {
     api<Course[]>("/courses")
-      .then(setCourses)
+      .then((loadedCourses) => {
+        setCourses(loadedCourses);
+
+        const currentOwnerKey = getAchievementOwnerKey();
+        const localState = readAllLocalAttendanceFallback(currentOwnerKey);
+        const mergedState: AttendanceState = { ...localState };
+        const toSync: Record<string, AttendanceSlots> = {};
+
+        for (const course of loadedCourses) {
+          const localSlots = localState[course.id] ?? emptySlots();
+          const hasServerRecord =
+            course.attendanceSlots !== null &&
+            course.attendanceSlots !== undefined;
+
+          if (hasServerRecord) {
+            const serverSlots = normalizeSlots(course.attendanceSlots);
+            const serverCount = serverSlots.filter(Boolean).length;
+            const localCount = localSlots.filter(Boolean).length;
+
+            if (serverCount === 0 && localCount > 0) {
+              mergedState[course.id] = localSlots;
+              toSync[course.id] = localSlots;
+            } else {
+              mergedState[course.id] = serverSlots;
+            }
+          } else if (localSlots.filter(Boolean).length > 0) {
+            mergedState[course.id] = localSlots;
+            toSync[course.id] = localSlots;
+          } else {
+            mergedState[course.id] = emptySlots();
+          }
+        }
+
+        setAttendance(mergedState);
+        writeAttendance(currentOwnerKey, mergedState);
+
+        if (Object.keys(toSync).length > 0) {
+          api<Course[]>("/courses/attendance/sync", {
+            method: "POST",
+            body: JSON.stringify({ courses: toSync }),
+          }).catch(() => {
+            // Çevrimdışıysa yerel kayıt korunur, sonraki girişte senkronize edilir.
+          });
+        }
+      })
       .catch((loadError: Error) => setError(loadError.message))
       .finally(() => setLoading(false));
   }, []);
@@ -235,9 +308,20 @@ export function AttendancePage() {
     setError("");
   }
 
-  function saveState(next: AttendanceState) {
-    setAttendance(next);
-    writeAttendance(ownerKey, next);
+  function saveCourseAttendance(
+    courseId: string,
+    nextSlots: AttendanceSlots,
+    nextState: AttendanceState,
+  ) {
+    setAttendance(nextState);
+    writeAttendance(ownerKey, nextState);
+
+    api<Course>(`/courses/${courseId}/attendance`, {
+      method: "PUT",
+      body: JSON.stringify({ slots: nextSlots }),
+    }).catch(() => {
+      showToast("Sunucu senkronizasyonu başarısız oldu, yerel kayıt korundu.", "error");
+    });
   }
 
   function submitAttendance(event: FormEvent) {
@@ -280,7 +364,7 @@ export function AttendancePage() {
       currentSlots.filter(Boolean).length < 3 &&
       nextSlots.filter(Boolean).length === 3;
 
-    saveState(next);
+    saveCourseAttendance(selectedSlot.courseId, nextSlots, next);
     setSelectedSlot(null);
 
     if (reachedAttendanceLimit) {
@@ -304,7 +388,7 @@ export function AttendancePage() {
       [selectedSlot.courseId]: nextSlots,
     };
 
-    saveState(next);
+    saveCourseAttendance(selectedSlot.courseId, nextSlots, next);
     setSelectedSlot(null);
     showToast("Devamsızlık kaydı kaldırıldı.", "info");
   }

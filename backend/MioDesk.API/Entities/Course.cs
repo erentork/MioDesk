@@ -8,6 +8,7 @@ public sealed class Course : BaseEntity
     public string Room { get; set; } = string.Empty;
     public string Color { get; set; } = "#F7A8BA";
     public bool IsArchived { get; set; }
+    public string AttendanceSlotsJson { get; set; } = string.Empty;
 
     public Guid UserId { get; set; }
     public User User { get; set; } = null!;

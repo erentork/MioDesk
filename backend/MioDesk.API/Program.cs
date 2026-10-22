@@ -138,6 +138,9 @@ using (var scope = app.Services.CreateScope())
         await db.Database.EnsureCreatedAsync();
     }
 
+    await db.Database.ExecuteSqlRawAsync(
+        @"ALTER TABLE ""Courses"" ADD COLUMN IF NOT EXISTS ""AttendanceSlotsJson"" text NOT NULL DEFAULT '';");
+
     if (app.Configuration.GetValue<bool>("SeedDemoData"))
     {
         await scope.ServiceProvider

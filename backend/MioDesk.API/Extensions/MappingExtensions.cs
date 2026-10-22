@@ -1,3 +1,4 @@
+using System.Text.Json;
 using MioDesk.API.DTOs;
 using MioDesk.API.Entities;
 
@@ -5,9 +6,70 @@ namespace MioDesk.API.Extensions;
 
 public static class MappingExtensions
 {
+    private static readonly JsonSerializerOptions AttendanceJsonOptions = new(JsonSerializerDefaults.Web);
+
     public static UserResponse ToResponse(this User user) => new(user.Id, user.FullName, user.Email, user.Major, user.AvatarSeed);
 
-    public static CourseResponse ToResponse(this Course course) => new(course.Id, course.Name, VisibleCourseCode(course.Code), course.Instructor, course.Room, course.Color, course.IsArchived);
+    public static CourseResponse ToResponse(this Course course) => new(
+        course.Id,
+        course.Name,
+        VisibleCourseCode(course.Code),
+        course.Instructor,
+        course.Room,
+        course.Color,
+        course.IsArchived,
+        ParseAttendanceSlots(course.AttendanceSlotsJson));
+
+    public static IReadOnlyList<AttendanceSlotDto?>? ParseAttendanceSlots(string? rawJson)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return null;
+        }
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<List<AttendanceSlotDto?>>(rawJson, AttendanceJsonOptions);
+            if (parsed is null)
+            {
+                return null;
+            }
+
+            var normalized = parsed.Take(3).ToList();
+            while (normalized.Count < 3)
+            {
+                normalized.Add(null);
+            }
+
+            return normalized;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static string SerializeAttendanceSlots(IEnumerable<AttendanceSlotDto?>? slots)
+    {
+        var normalized = (slots ?? Enumerable.Empty<AttendanceSlotDto?>())
+            .Take(3)
+            .Select(slot =>
+                slot is not null && !string.IsNullOrWhiteSpace(slot.Date)
+                    ? new AttendanceSlotDto(
+                        slot.Date.Trim(),
+                        string.IsNullOrWhiteSpace(slot.CreatedAt)
+                            ? DateTime.UtcNow.ToString("O")
+                            : slot.CreatedAt.Trim())
+                    : null)
+            .ToList();
+
+        while (normalized.Count < 3)
+        {
+            normalized.Add(null);
+        }
+
+        return JsonSerializer.Serialize(normalized, AttendanceJsonOptions);
+    }
 
     public static ScheduleResponse ToResponse(this ScheduleEntry entry) => new(
         entry.Id, entry.CourseId, entry.Course.Name, VisibleCourseCode(entry.Course.Code), entry.Course.Color, entry.DayOfWeek,

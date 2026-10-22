@@ -31,6 +31,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             entity.Property(x => x.Name).HasMaxLength(140);
             entity.Property(x => x.Code).HasMaxLength(40);
             entity.Property(x => x.Color).HasMaxLength(16);
+            entity.Property(x => x.AttendanceSlotsJson).HasDefaultValue(string.Empty);
             entity.HasOne(x => x.User).WithMany(x => x.Courses).HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
         });
 

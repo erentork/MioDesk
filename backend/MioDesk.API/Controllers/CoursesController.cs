@@ -24,6 +24,14 @@ public sealed class CoursesController(ICourseService service) : ControllerBase
     [HttpPut("{id:guid}")]
     public async Task<ActionResult<CourseResponse>> Update(Guid id, CourseRequest request) => Ok(await service.UpdateAsync(User.GetUserId(), id, request));
 
+    [HttpPut("{id:guid}/attendance")]
+    public async Task<ActionResult<CourseResponse>> UpdateAttendance(Guid id, UpdateCourseAttendanceRequest request) =>
+        Ok(await service.UpdateAttendanceAsync(User.GetUserId(), id, request));
+
+    [HttpPost("attendance/sync")]
+    public async Task<ActionResult<IReadOnlyList<CourseResponse>>> SyncAttendance(SyncAttendanceRequest request) =>
+        Ok(await service.SyncAttendanceAsync(User.GetUserId(), request));
+
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id)
     {

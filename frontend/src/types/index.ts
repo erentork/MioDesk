@@ -12,6 +12,11 @@ export type AuthResponse = {
   user: User;
 };
 
+export type AttendanceSlotEntry = {
+  date: string;
+  createdAt: string;
+};
+
 export type Course = {
   id: string;
   name: string;
@@ -20,6 +25,7 @@ export type Course = {
   room: string;
   color: string;
   isArchived: boolean;
+  attendanceSlots?: (AttendanceSlotEntry | null)[] | null;
 };
 
 export type ScheduleEntry = {
